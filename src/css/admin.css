@@ -67,3 +67,38 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Vistas de solo consulta (vendedor) y pedidos */
+.admin-detalle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+.admin-detalle dt {
+  color: #39ff14;
+  margin-top: 8px;
+}
+.admin-detalle dd {
+  margin: 0;
+}
+.admin-miniatura-grande {
+  width: 140px;
+  height: 140px;
+}
+.admin-lineas {
+  padding-left: 20px;
+}
+.acceso-restringido {
+  max-width: 600px;
+  margin: 60px auto;
+  text-align: center;
+  color: white;
+}
+.catalogo-aviso {
+  background: #3a2a00;
+  color: #ffd166;
+  text-align: center;
+  padding: 8px 12px;
+  margin: 0;
+}

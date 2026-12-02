@@ -2,9 +2,10 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { carro, reiniciarBaseDeDatos, usuarios } from '../js/BaseDeDatos'
+import { carro } from '../js/BaseDeDatos'
 import { cerrarSesion, guardarSesion } from '../js/sesion'
 import { Carro } from '../views/Carro'
+import { USUARIOS_PRUEBA } from './datosPrueba'
 
 const mostrarCarro = () =>
   render(
@@ -14,7 +15,6 @@ const mostrarCarro = () =>
   )
 
 beforeEach(() => {
-  reiniciarBaseDeDatos()
   cerrarSesion()
 })
 
@@ -110,7 +110,7 @@ describe('<Carro />', () => {
   })
 
   it('con sesión, Continuar con la compra lleva al checkout', () => {
-    guardarSesion(usuarios.autenticar('cliente@levelup.cl', 'cliente1234')!, false)
+    guardarSesion(USUARIOS_PRUEBA.cliente, false)
     carro.agregar(1)
     mostrarCarro()
 

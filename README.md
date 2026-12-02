@@ -76,3 +76,25 @@ export default defineConfig([
 ])
 
 ```
+
+## Conexión con el backend (Spring Boot)
+
+La tienda ya no depende solo de datos locales: consume la API REST del backend (`levelup-backend`) con `fetch`.
+
+- Código de la conexión: `src/api/` (`http.ts` agrega el token JWT y traduce errores; `servicios.ts` tiene un objeto por recurso).
+- Al abrir la app se descargan productos, eventos y noticias (`AvisoCatalogo`). Si el backend no responde, se muestra un aviso (el frontend ya no trae datos de ejemplo; todo viene de la base de datos).
+- Login y registro devuelven un token JWT que se guarda con la sesión (`src/js/sesion.ts`) y se envía en cada llamada.
+- Vistas por rol: **administrador** (panel, pedidos, tienda), **vendedor** (solo productos y pedidos, en modo consulta) y **cliente** (solo la tienda).
+
+Para probar todo junto:
+
+```bash
+# 1) en levelup-backend: docker compose up -d && mvn spring-boot:run   (http://localhost:8080)
+# 2) en este proyecto:
+npm install
+npm run dev        # http://localhost:5173 — Vite reenvía /api a localhost:8080
+npm test           # pruebas (la API se simula; no necesitan el backend)
+```
+
+Usuarios de prueba (los crea el backend): `admin@levelup.cl` / `admin1234`, `vendedor@levelup.cl` / `vendedor1234`, `cliente@levelup.cl` / `cliente1234`.
+Para apuntar a otro servidor, copiar `.env.example` a `.env` y completar `VITE_API_URL`.

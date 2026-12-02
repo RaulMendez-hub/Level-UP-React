@@ -1,7 +1,11 @@
 import { useState, type ChangeEvent, type FormEvent } from "react"
 import { Link, Navigate } from "react-router-dom"
-import { REGIONES, formatearPrecio, pedidos, validarEntrega, type Pedido } from "../js/BaseDeDatos"
-import { obtenerSesion } from "../js/sesion"
+import { mensajeDeError } from "../api/http"
+import { pedidosApi } from "../api/servicios"
+import type { PedidoApi } from "../api/tipos"
+import { carro, REGIONES, formatearPrecio, validarEntrega } from "../js/BaseDeDatos"
+import { formatearDireccion } from "../js/formato"
+import { useSesion } from "../js/sesion"
 import { useCarro } from "../js/useCarro"
 import "../css/checkout.css"
 
@@ -41,7 +45,7 @@ const CampoTexto = ({
 )
 
 export const Checkout = () => {
-  const sesion = obtenerSesion()
+  const sesion = useSesion()
   const { items, total, cantidad } = useCarro()
   const [datos, setDatos] = useState({
     nombre: sesion?.nombre ?? "",
@@ -56,15 +60,20 @@ export const Checkout = () => {
   })
   const [errores, setErrores] = useState<Partial<Record<Campo, string>>>({})
   const [errorGeneral, setErrorGeneral] = useState("")
-  const [pedido, setPedido] = useState<Pedido | null>(null)
+  const [pedido, setPedido] = useState<PedidoApi | null>(null)
+  const [enviando, setEnviando] = useState(false)
 
   if (!sesion) {
     return <Navigate to="/iniciarSesion" replace />
   }
 
+  // El vendedor no compra: su vista es solo de consulta.
+  if (sesion.rol === "vendedor") {
+    return <Navigate to="/vendedor" replace />
+  }
+
   if (pedido) {
-    const { calle, numero, departamento, comuna, region } = pedido.entrega
-    const direccion = [`${calle} ${numero}`, departamento, comuna, region].filter(Boolean).join(", ")
+    const direccion = formatearDireccion(pedido.entrega)
     return (
       <div className="checkout">
         <div className="titulo1">
@@ -90,20 +99,34 @@ export const Checkout = () => {
 
   const cambiar = (campo: Campo) => (valor: string) => setDatos({ ...datos, [campo]: valor })
 
-  const confirmar = (evento: FormEvent<HTMLFormElement>) => {
+  const confirmar = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault()
     const encontrados = validarEntrega(datos)
     setErrores(encontrados)
     setErrorGeneral("")
     if (Object.keys(encontrados).length > 0) return
 
+    const limpios = Object.fromEntries(
+      Object.entries(datos).map(([clave, valor]) => [clave, valor.trim()]),
+    ) as typeof datos
+
+    setEnviando(true)
     try {
-      const limpios = Object.fromEntries(
-        Object.entries(datos).map(([clave, valor]) => [clave, valor.trim()]),
-      ) as typeof datos
-      setPedido(pedidos.crearDesdeCarro(sesion.id, limpios))
+      // POST /api/v1/pedidos: se envían solo producto y cantidad; el servidor calcula precios, descuento y total.
+      const creado = await pedidosApi.crear({
+        items: items.map(({ producto, cantidad: unidades }) => ({ productoId: producto.id, cantidad: unidades })),
+        entrega: {
+          ...limpios,
+          departamento: limpios.departamento || null,
+          referencias: limpios.referencias || null,
+        },
+      })
+      carro.vaciar()
+      setPedido(creado)
     } catch (e) {
-      setErrorGeneral(e instanceof Error ? e.message : "No se pudo registrar el pedido.")
+      setErrorGeneral(mensajeDeError(e, "No se pudo registrar el pedido."))
+    } finally {
+      setEnviando(false)
     }
   }
 
@@ -167,7 +190,9 @@ export const Checkout = () => {
 
             {errorGeneral && <p className="checkout-error checkout-error-general" role="alert">{errorGeneral}</p>}
 
-            <button className="pago" type="submit">Confirmar pedido</button>
+            <button className="pago" disabled={enviando} type="submit">
+              {enviando ? "Enviando pedido…" : "Confirmar pedido"}
+            </button>
           </form>
         </div>
 
@@ -186,6 +211,7 @@ export const Checkout = () => {
               Total ({cantidad} {cantidad === 1 ? "producto" : "productos"}):{" "}
               <strong>{formatearPrecio(total)}</strong>
             </p>
+            <p className="hint">Si tu correo es Duoc, el descuento del 20% se aplica al confirmar el pedido.</p>
             <Link to="/Carro">Volver al carro</Link>
           </div>
         </aside>

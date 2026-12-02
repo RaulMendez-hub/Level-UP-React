@@ -1,21 +1,16 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { ROLES, formatearPrecio, pedidos, usuarios, type DatosEntrega } from "../../js/BaseDeDatos.js"
-import { cerrarSesion, obtenerSesion } from "../../js/sesion.ts"
+import { mensajeDeError } from "../../api/http"
+import { pedidosApi, usuariosApi } from "../../api/servicios"
+import type { PedidoApi } from "../../api/tipos"
+import { ROLES, formatearPrecio } from "../../js/BaseDeDatos.js"
+import { capitalizar, formatearDireccion, formatearFecha } from "../../js/formato"
+import { actualizarUsuarioSesion, cerrarSesion, useSesion } from "../../js/sesion"
 import "../../css/perfil-cliente.css"
-
-const mensajeDe = (error: unknown, porDefecto: string) =>
-  error instanceof Error ? error.message : porDefecto
-
-const formatearFecha = (iso: string) =>
-  new Date(iso).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" })
-
-const formatearDireccion = ({ calle, numero, departamento, comuna, region }: DatosEntrega) =>
-  [`${calle} ${numero}`, departamento, comuna, region].filter(Boolean).join(", ")
 
 export const PerfilUsuario = () => {
   const navigate = useNavigate()
-  const sesion = obtenerSesion()
+  const sesion = useSesion()
 
   const [nombre, setNombre] = useState(sesion?.nombre ?? "")
   const [email, setEmail] = useState(sesion?.email ?? "")
@@ -27,6 +22,27 @@ export const PerfilUsuario = () => {
   const [repetida, setRepetida] = useState("")
   const [errorClave, setErrorClave] = useState("")
   const [exitoClave, setExitoClave] = useState("")
+  const [misPedidos, setMisPedidos] = useState<PedidoApi[]>([])
+  const [errorPedidos, setErrorPedidos] = useState("")
+
+  const sesionId = sesion?.id
+  const esVendedor = sesion?.rol === "vendedor"
+  useEffect(() => {
+    // El vendedor no compra, así que no tiene "mis pedidos" (ve todos en la pantalla Pedidos).
+    if (sesionId === undefined || esVendedor) return
+    let activo = true
+    pedidosApi
+      .misPedidos() // GET /api/v1/pedidos/mis-pedidos
+      .then((lista) => {
+        if (activo) setMisPedidos(lista)
+      })
+      .catch((e) => {
+        if (activo) setErrorPedidos(mensajeDeError(e, "No se pudieron cargar tus pedidos."))
+      })
+    return () => {
+      activo = false
+    }
+  }, [sesionId, esVendedor])
 
   if (!sesion) {
     return (
@@ -41,41 +57,39 @@ export const PerfilUsuario = () => {
     )
   }
 
-  const misPedidos = pedidos.porUsuario(sesion.id).sort((a, b) => b.id - a.id) // el más reciente primero
   const totalComprado = misPedidos.reduce((suma, pedido) => suma + pedido.total, 0)
 
-  const guardarDatos = (evento: FormEvent<HTMLFormElement>) => {
+  const guardarDatos = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault()
     setExitoDatos("")
     try {
-      usuarios.actualizar(sesion.id, { nombre: nombre.trim(), email: email.trim() })
+      // PUT /api/v1/usuarios/me
+      const actualizado = await usuariosApi.actualizarPerfil({ nombre: nombre.trim(), email: email.trim() })
+      actualizarUsuarioSesion(actualizado)
       setErrorDatos("")
       setExitoDatos("Datos actualizados.")
     } catch (e) {
-      setErrorDatos(mensajeDe(e, "No se pudieron guardar los datos."))
+      setErrorDatos(mensajeDeError(e, "No se pudieron guardar los datos."))
     }
   }
 
-  const cambiarClave = (evento: FormEvent<HTMLFormElement>) => {
+  const cambiarClave = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault()
     setExitoClave("")
-    if (!usuarios.autenticar(sesion.email, actual)) {
-      setErrorClave("La contraseña actual no es correcta.")
-      return
-    }
     if (nueva !== repetida) {
       setErrorClave("Las contraseñas nuevas no coinciden.")
       return
     }
     try {
-      usuarios.actualizar(sesion.id, { password: nueva })
+      // PUT /api/v1/usuarios/me/password: el servidor comprueba que la contraseña actual sea correcta.
+      await usuariosApi.cambiarPassword(actual, nueva)
       setErrorClave("")
       setExitoClave("Contraseña actualizada.")
       setActual("")
       setNueva("")
       setRepetida("")
     } catch (e) {
-      setErrorClave(mensajeDe(e, "No se pudo cambiar la contraseña."))
+      setErrorClave(mensajeDeError(e, "No se pudo cambiar la contraseña."))
     }
   }
 
@@ -94,14 +108,18 @@ export const PerfilUsuario = () => {
 
         <div className="profile-body">
           <div className="stats-box">
-            <div>
-              <span className="etiqueta">Pedidos realizados</span>
-              <span className="points-number" data-testid="total-pedidos">{misPedidos.length}</span>
-            </div>
-            <div>
-              <span className="etiqueta">Total comprado</span>
-              <span className="points-number" data-testid="total-comprado">{formatearPrecio(totalComprado)}</span>
-            </div>
+            {!esVendedor && (
+              <>
+                <div>
+                  <span className="etiqueta">Pedidos realizados</span>
+                  <span className="points-number" data-testid="total-pedidos">{misPedidos.length}</span>
+                </div>
+                <div>
+                  <span className="etiqueta">Total comprado</span>
+                  <span className="points-number" data-testid="total-comprado">{formatearPrecio(totalComprado)}</span>
+                </div>
+              </>
+            )}
             <span className="badge-discount">{ROLES[sesion.rol]}</span>
           </div>
 
@@ -147,8 +165,14 @@ export const PerfilUsuario = () => {
 
           <div className="divider" />
 
-          <h2 className="section-title">Mis pedidos</h2>
-          {misPedidos.length === 0 ? (
+          {!esVendedor && <h2 className="section-title">Mis pedidos</h2>}
+          {esVendedor ? (
+            <p className="hint">
+              Como vendedor puedes revisar los pedidos de la tienda en <Link to="/pedidos">Pedidos</Link>.
+            </p>
+          ) : errorPedidos ? (
+            <p className="error-msg" role="alert">{errorPedidos}</p>
+          ) : misPedidos.length === 0 ? (
             <p className="hint">
               Aún no tienes pedidos. <Link to="/consolas">Ver productos</Link>
             </p>
@@ -159,7 +183,7 @@ export const PerfilUsuario = () => {
                   <strong>Pedido n.º {pedido.id}</strong>
                   <span>{formatearFecha(pedido.fecha)}</span>
                   <span className="badge-discount">
-                    {pedido.estado.charAt(0).toUpperCase() + pedido.estado.slice(1)}
+                    {capitalizar(pedido.estado)}
                   </span>
                   <strong>{formatearPrecio(pedido.total)}</strong>
                 </div>

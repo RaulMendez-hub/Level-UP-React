@@ -1,9 +1,18 @@
 import { useState, type FormEvent } from "react"
 import { Navigate } from "react-router-dom"
-import { usuarios } from "../../js/BaseDeDatos"
-import { guardarSesion } from "../../js/sesion.ts"
+import { mensajeDeError } from "../../api/http"
+import { authApi } from "../../api/servicios"
+import type { Rol } from "../../js/BaseDeDatos"
+import { guardarSesion } from "../../js/sesion"
 
 const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Pantalla a la que va cada rol después de iniciar sesión. */
+const INICIO_POR_ROL: Record<Rol, string> = {
+  administrador: "/Admin",
+  vendedor: "/vendedor",
+  cliente: "/",
+}
 
 export const InicioSesion = () => {
   const [email, setEmail] = useState("")
@@ -12,9 +21,10 @@ export const InicioSesion = () => {
   const [errorEmail, setErrorEmail] = useState("")
   const [errorPassword, setErrorPassword] = useState("")
   const [errorLogin, setErrorLogin] = useState("")
-  const [ingreso, setIngreso] = useState(false)
+  const [enviando, setEnviando] = useState(false)
+  const [destino, setDestino] = useState<string | null>(null)
 
-  const manejarEnvio = (evento: FormEvent<HTMLFormElement>) => {
+  const manejarEnvio = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault()
     const correo = email.trim()
 
@@ -31,27 +41,23 @@ export const InicioSesion = () => {
     setErrorLogin("")
     if (mensajeEmail || mensajePassword) return
 
-    // 2) Validar las credenciales contra la base de datos
-    const usuario = usuarios.autenticar(correo, password)
-    if (!usuario) {
-      setErrorLogin("Correo o contraseña incorrectos.")
-      return
+    // 2) Validar las credenciales en el backend (POST /api/v1/auth/login) y recibir el token JWT
+    setEnviando(true)
+    try {
+      const respuesta = await authApi.login(correo, password)
+      // 3) Guardar la sesión (usuario + token) y entrar a la pantalla que corresponde al rol
+      guardarSesion(respuesta.usuario, recordar, respuesta.token)
+      setDestino(INICIO_POR_ROL[respuesta.usuario.rol] ?? "/")
+    } catch (e) {
+      setErrorLogin(mensajeDeError(e, "No se pudo iniciar sesión."))
+    } finally {
+      setEnviando(false)
     }
-
-    // 3) Guardar la sesión y entrar
-    guardarSesion(usuario, recordar)
-    setIngreso(true)
   }
 
-  // if (ingreso) {
-  //   return <Navigate to="/" replace />
-  // }
-  if (ingreso) {
-    if (email == 'admin@levelup.cl') { // O la condición que use tu aplicación (ej: usuario.rol === 'admin')
-      return <Navigate to={"/Admin"} replace />;
-    }
-    return <Navigate to="/" replace />;
-}
+  if (destino) {
+    return <Navigate to={destino} replace />
+  }
 
   return (
     <div>
@@ -107,57 +113,8 @@ export const InicioSesion = () => {
             {errorLogin && (
               <small className="error" id="loginError" role="alert">{errorLogin}</small>
             )}
-            <button type="submit">Entrar</button>
+            <button disabled={enviando} type="submit">{enviando ? "Entrando…" : "Entrar"}</button>
         </form>
     </div>
   )
 }
-
-// export const InicioSesion = () => {
-//   return (
-//     <div>
-//         <h1>Iniciar sesión</h1>
-//         <p className="sub">Ingresa tus credenciales para continuar</p>
-//         <p className="nota">
-//             <span className="req">*</span> Campo obligatorio
-//         </p>
-//         <form id="loginForm" noValidate>
-//             <div className="field">
-//             <label htmlFor="email">
-//                 Correo electrónico <span className="req">*</span>
-//             </label>
-//             <input
-//                 aria-required="true"
-//                 autoComplete="username"
-//                 id="email"
-//                 name="email"
-//                 placeholder="ejemplo@correo.com"
-//                 required
-//                 type="email"
-//             />
-//             <small className="error" id="emailError" />
-//             </div>
-//             <div className="field">
-//             <label htmlFor="password">
-//                 Contraseña <span className="req">*</span>
-//             </label>
-//             <input
-//                 aria-required="true"
-//                 autoComplete="current-password"
-//                 id="password"
-//                 name="password"
-//                 required
-//                 type="password"
-//             />
-//             <small className="error" id="passwordError" />
-//             </div>
-//             <div className="options">
-//             <label>
-//                 <input id="remember" type="checkbox" /> Recordarme
-//             </label>
-//             </div>
-//             <button type="submit">Entrar</button>
-//         </form>
-//     </div>
-//   )
-// }

@@ -1,7 +1,10 @@
 import { useRef, useState, type FormEvent } from "react"
-import { Link, Navigate } from "react-router-dom"
+import { aProductoLocal } from "../api/catalogo"
+import { mensajeDeError } from "../api/http"
+import { aReferenciaImagen } from "../api/imagenes"
+import { productosApi } from "../api/servicios"
+import { RequiereRol } from "../Components/shared/RequiereRol"
 import { CATEGORIAS, formatearPrecio, productos, type Categoria } from "../js/BaseDeDatos"
-import { obtenerSesion } from "../js/sesion"
 import { useProductos } from "../js/useProductos"
 import "../css/admin.css"
 
@@ -15,33 +18,25 @@ const FORMULARIO_VACIO = {
   imagen: "",
 }
 
-export const Admin = () => {
+/** Revisión rápida antes de llamar al backend (el backend vuelve a validar todo). */
+const validarProducto = (datos: { nombre: string; descripcion: string; precio: number }) => {
+  if (datos.nombre === "") return 'El campo "nombre" es obligatorio.'
+  if (datos.descripcion === "") return 'El campo "descripcion" es obligatorio.'
+  if (!Number.isInteger(datos.precio) || datos.precio < 0) {
+    return "El precio debe ser un número entero mayor o igual a 0 (en pesos)."
+  }
+  return ""
+}
+
+const PanelAdmin = () => {
   const lista = useProductos()
   const [formulario, setFormulario] = useState(FORMULARIO_VACIO)
   const [editandoId, setEditandoId] = useState<number | null>(null)
   const [filtro, setFiltro] = useState<"todas" | Categoria>("todas")
   const [error, setError] = useState("")
   const [mensaje, setMensaje] = useState("")
+  const [enviando, setEnviando] = useState(false)
   const campoNombre = useRef<HTMLInputElement>(null)
-  const sesion = obtenerSesion()
-
-  // Solo entra quien inició sesión como administrador
-  if (!sesion) {
-    return <Navigate to="/iniciarSesion" replace />
-  }
-  if (sesion.rol !== "administrador") {
-    return (
-      <div className="admin">
-        <div className="titulo1">
-          <h1>ACCESO RESTRINGIDO</h1>
-        </div>
-        <p className="admin-aviso">
-          Esta página es solo para administradores.{" "}
-          <Link to="/iniciarSesion">Inicia sesión</Link> con una cuenta de administrador.
-        </p>
-      </div>
-    )
-  }
 
   const limpiarFormulario = () => {
     setFormulario(FORMULARIO_VACIO)
@@ -64,45 +59,61 @@ export const Admin = () => {
     campoNombre.current?.focus()
   }
 
-  const guardar = (evento: FormEvent<HTMLFormElement>) => {
+  const guardar = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault()
     const datos = {
       nombre: formulario.nombre.trim(),
       categoria: formulario.categoria,
       descripcion: formulario.descripcion.trim(),
       precio: formulario.precio.trim() === "" ? NaN : Number(formulario.precio),
-      imagen: formulario.imagen.trim() || undefined,
+      // En el backend se guarda el nombre del archivo (ps5.webp), no la ruta que genera Vite.
+      imagen: aReferenciaImagen(formulario.imagen.trim()),
     }
 
+    const errorLocal = validarProducto(datos)
+    if (errorLocal) {
+      setError(errorLocal)
+      setMensaje("")
+      return
+    }
+
+    setEnviando(true)
     try {
       if (editandoId === null) {
-        const creado = productos.crear(datos) // CREATE
+        const creado = await productosApi.crear(datos) // CREATE  -> POST /api/v1/productos
+        productos.guardarRemoto(aProductoLocal(creado))
         setMensaje(`Producto «${creado.nombre}» creado.`)
       } else {
-        const actualizado = productos.actualizar(editandoId, datos) // UPDATE
-        if (!actualizado) {
-          setError("Ese producto ya no existe.")
-          setMensaje("")
-          limpiarFormulario()
-          return
-        }
+        const actualizado = await productosApi.actualizar(editandoId, datos) // UPDATE -> PUT /api/v1/productos/{id}
+        productos.guardarRemoto(aProductoLocal(actualizado))
         setMensaje(`Producto «${actualizado.nombre}» actualizado.`)
       }
       setError("")
       limpiarFormulario()
     } catch (e) {
-      // La base de datos valida los datos y explica qué está mal
-      setError(e instanceof Error ? e.message : "No se pudo guardar el producto.")
+      // El backend valida los datos y explica qué está mal
+      setError(mensajeDeError(e, "No se pudo guardar el producto."))
       setMensaje("")
+    } finally {
+      setEnviando(false)
     }
   }
 
-  const eliminar = (id: number, nombre: string) => {
+  const eliminar = async (id: number, nombre: string) => {
     if (!window.confirm(`¿Eliminar «${nombre}»? También saldrá de los carros.`)) return
-    productos.eliminar(id) // DELETE
-    if (editandoId === id) limpiarFormulario()
-    setError("")
-    setMensaje(`Producto «${nombre}» eliminado.`)
+    setEnviando(true)
+    try {
+      await productosApi.eliminar(id) // DELETE -> DELETE /api/v1/productos/{id}
+      productos.eliminar(id)
+      if (editandoId === id) limpiarFormulario()
+      setError("")
+      setMensaje(`Producto «${nombre}» eliminado.`)
+    } catch (e) {
+      setError(mensajeDeError(e, "No se pudo eliminar el producto."))
+      setMensaje("")
+    } finally {
+      setEnviando(false)
+    }
   }
 
   const visibles = filtro === "todas" ? lista : lista.filter((p) => p.categoria === filtro)
@@ -112,7 +123,6 @@ export const Admin = () => {
       <div className="titulo1">
         <h1>PANEL DE ADMINISTRACIÓN</h1>
       </div>
-      
 
       <form className="admin-formulario" noValidate onSubmit={guardar}>
         <h2>{editandoId === null ? "Nuevo producto" : `Editar producto n.º ${editandoId}`}</h2>
@@ -181,7 +191,7 @@ export const Admin = () => {
         {mensaje && <p className="admin-exito" role="status">{mensaje}</p>}
 
         <div className="admin-botones">
-          <button className="btn btn-primary" type="submit">
+          <button className="btn btn-primary" disabled={enviando} type="submit">
             {editandoId === null ? "Crear producto" : "Guardar cambios"}
           </button>
           {editandoId !== null && (
@@ -247,6 +257,7 @@ export const Admin = () => {
                     <button
                       aria-label={`Eliminar ${producto.nombre}`}
                       className="btn btn-danger btn-sm"
+                      disabled={enviando}
                       onClick={() => eliminar(producto.id, producto.nombre)}
                     >
                       Eliminar
@@ -261,3 +272,10 @@ export const Admin = () => {
     </div>
   )
 }
+
+/** Solo el administrador puede entrar (el backend también lo exige en cada llamada). */
+export const Admin = () => (
+  <RequiereRol roles={["administrador"]}>
+    <PanelAdmin />
+  </RequiereRol>
+)

@@ -17,6 +17,9 @@ import { InicioSesion } from "./Components/nshared/InicioSesion"
 import "./css/init.css"
 import { Admin } from "./views/Admin"
 import { Checkout } from "./views/Checkout"
+import { Vendedor } from "./views/Vendedor"
+import { Pedidos } from "./views/Pedidos"
+import { AvisoCatalogo } from "./Components/shared/AvisoCatalogo"
 import "./css/styles.css"
 
 
@@ -26,6 +29,7 @@ export const App = () => {
     return (
         <>  
         <Header />
+        <AvisoCatalogo />
         <Navbar 
         vcarrito={0}
         placeholder="¿Qué estás buscando?"
@@ -46,6 +50,8 @@ export const App = () => {
             <Route path="/perfil" element={<Perfil></Perfil>}></Route>
             <Route path="/Admin" element={<Admin></Admin>}></Route>
             <Route path="/Checkout" element={<Checkout></Checkout>}></Route>
+            <Route path="/vendedor" element={<Vendedor></Vendedor>}></Route>
+            <Route path="/pedidos" element={<Pedidos></Pedidos>}></Route>
  
             
 

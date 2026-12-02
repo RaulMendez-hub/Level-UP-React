@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom"
-import { productos, carro, formatearPrecio } from "../../js/BaseDeDatos"
+import { carro, formatearPrecio } from "../../js/BaseDeDatos"
+import { useProductosPorCategoria } from "../../js/useProductos"
 
 export const CardsAccesorios = () => {
-  const accesorios = productos.porCategoria("accesorios")
+  const accesorios = useProductosPorCategoria("accesorios")
 
   return (
     <div>
